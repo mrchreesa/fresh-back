@@ -23,6 +23,9 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+const senderAddress = process.env.MAIL_FROM || process.env.EMAIL_USER;
+const recipientAddress = process.env.MAIL_TO || process.env.EMAIL_USER;
+
 // Create transporter
 const transporter = nodemailer.createTransport({
     service: 'gmail',
@@ -53,8 +56,9 @@ app.post('/submit-form', async (req, res) => {
         
         // Setup email data
         const mailOptions = {
-            from: process.env.EMAIL_USER,
-            to: process.env.EMAIL_USER,
+            from: senderAddress,
+            to: recipientAddress,
+            replyTo: formData.Email,
             subject: 'New Enquiry by ' + formData.Name,
             text: `
                 New Enquiry Received:
