@@ -2,6 +2,9 @@
   "name": "fresh-clean-server",
   "version": "1.0.0",
   "main": "api/index.js",
+  "scripts": {
+    "test": "node --test lead-capture.test.js"
+  },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

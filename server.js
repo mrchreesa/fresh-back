@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
+const { FormError, enquiry, saveLead } = require('./lead-capture');
 require('dotenv').config();
 // Create express app
 const app = express();
@@ -42,18 +43,19 @@ app.get('/api/health', (req, res) => {
 
 // Form submission route
 app.post('/submit-form', async (req, res) => {
-    const { website, ...formData } = req.body;
-
-    // Check honeypot field
-    if (website) {
-        // If the honeypot field is filled, it's likely a bot
-        return res.status(400).json({ error: 'Spam detected' });
+    let submission;
+    try {
+        submission = enquiry(req.body);
+        const stored = await saveLead(submission);
+        if (stored.duplicate) return res.status(200).json({ success: true });
+    } catch (error) {
+        if (error instanceof FormError) return res.status(400).json({ success: false, message: error.message });
+        console.error('Enquiry could not be saved');
+        return res.status(503).json({ success: false, message: 'Unable to save your enquiry. Please try again.' });
     }
 
+    const formData = submission.fields;
     try {
-        // Log the received data
-        console.log('Form data received:', formData);
-        
         // Setup email data
         const mailOptions = {
             from: senderAddress,
@@ -71,25 +73,19 @@ app.post('/submit-form', async (req, res) => {
                 Preferred Date: ${formData['Day-of-service']}
                 Additional Notes: ${formData.Message || 'None provided'}
                 
-                Submitted on: ${new Date().toLocaleString()}
+                Submitted on: ${submission.submittedAt}
             `
         };
 
         // Send email
         await transporter.sendMail(mailOptions);
         
-        // Send success response
-        res.status(200).json({
-            success: true,
-            message: 'Form submitted and email sent successfully'
-        });
     } catch (error) {
-        console.error('Error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Internal server error'
-        });
+        // The enquiry is already durable and visible in WebM8. A notification
+        // failure must not prompt the visitor to create a second enquiry.
+        console.error('Enquiry saved; email notification failed');
     }
+    res.status(200).json({ success: true, message: 'Enquiry saved successfully' });
 });
 
 // Error handling
