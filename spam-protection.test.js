@@ -91,3 +91,17 @@ test('rate limits a single IP after 5 submissions', async () => {
     for (let i = 0; i < 5; i++) assert.equal((await post(body)).status, 200);
     assert.equal((await post(body)).status, 429);
 });
+
+test('uses the Vercel-set client IP, not a spoofable X-Forwarded-For', () => {
+    const { clientIp } = require('./spam-protection');
+    assert.equal(clientIp({ headers: { 'x-real-ip': '1.2.3.4', 'x-forwarded-for': '9.9.9.9' }, socket: {} }), '1.2.3.4');
+    assert.equal(clientIp({ headers: { 'x-forwarded-for': '9.9.9.9' }, socket: { remoteAddress: '5.6.7.8' } }), '5.6.7.8');
+});
+
+test('flooding with many IPs does not reset an existing IP\'s count', () => {
+    const { isRateLimited } = require('./spam-protection');
+    const now = Date.now();
+    for (let i = 0; i < 5; i++) isRateLimited('attacker', now);
+    for (let i = 0; i < 6000; i++) isRateLimited(`fake-${i}`, now);
+    assert.equal(isRateLimited('attacker', now), true);
+});

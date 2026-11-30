@@ -7,12 +7,34 @@ const SPAM_SCORE_THRESHOLD = 3;
 
 // Best-effort, per-instance rate limit (serverless instances don't share memory).
 const recentSubmissions = new Map();
+const MAX_TRACKED_IPS = 5000;
 function isRateLimited(ip, now = Date.now()) {
     const hits = (recentSubmissions.get(ip) || []).filter(t => now - t < RATE_LIMIT_WINDOW_MS);
     hits.push(now);
+    recentSubmissions.delete(ip);       // re-insert so Map order = least recently seen first
     recentSubmissions.set(ip, hits);
-    if (recentSubmissions.size > 5000) recentSubmissions.clear();
+    if (recentSubmissions.size > MAX_TRACKED_IPS) {
+        // Never clear the whole table. Drop expired entries, then one-off visitors
+        // (least recently seen first), so repeat submitters keep their counts.
+        for (const [key, times] of recentSubmissions) {
+            if (!times.some(t => now - t < RATE_LIMIT_WINDOW_MS)) recentSubmissions.delete(key);
+        }
+        for (const evictable of [times => times.length <= 1, () => true]) {
+            for (const [key, times] of recentSubmissions) {
+                if (recentSubmissions.size <= MAX_TRACKED_IPS) break;
+                if (key !== ip && evictable(times)) recentSubmissions.delete(key);
+            }
+        }
+    }
     return hits.length > RATE_LIMIT_MAX;
+}
+
+// Vercel overwrites x-real-ip / x-vercel-forwarded-for, so a client can't spoof them
+// (unlike the left-most X-Forwarded-For entry).
+function clientIp(req) {
+    const header = req.headers['x-real-ip'] || req.headers['x-vercel-forwarded-for'];
+    const ip = typeof header === 'string' ? header.split(',')[0].trim() : '';
+    return ip || req.socket?.remoteAddress || 'unknown';
 }
 
 // Random strings like "blqpwhpZTQmnFCnYFAPCX": one long letters-only token
@@ -74,23 +96,24 @@ async function verifyTurnstile(token, ip, { secret = process.env.TURNSTILE_SECRE
 function spamProtection({ verify = verifyTurnstile } = {}) {
     return async (req, res, next) => {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const ip = clientIp(req);
         const drop = reason => {
-            console.warn(`Spam dropped (${reason}) from ${req.ip}`);
+            console.warn(`Spam dropped (${reason}) from ${ip}`);
             return res.status(200).json({ success: true, message: 'Enquiry saved successfully' });
         };
 
         if (body.website) return drop('honeypot');
         if (submittedTooFast(body._ts)) return drop('filled in too fast');
 
-        if (isRateLimited(req.ip)) {
+        if (isRateLimited(ip)) {
             return res.status(429).json({ success: false, message: 'Too many submissions, please try again later.' });
         }
 
         // Enforced once TURNSTILE_SECRET_KEY is set on the server.
         if (process.env.TURNSTILE_SECRET_KEY) {
-            const verified = await verify(body['cf-turnstile-response'], req.ip);
+            const verified = await verify(body['cf-turnstile-response'], ip);
             if (!verified) {
-                console.warn(`Turnstile failed from ${req.ip}`);
+                console.warn(`Turnstile failed from ${ip}`);
                 return res.status(400).json({ success: false, message: 'Verification failed, please try again.' });
             }
         }
@@ -111,5 +134,6 @@ module.exports = {
     submittedTooFast,
     verifyTurnstile,
     isRateLimited,
+    clientIp,
     _recentSubmissions: recentSubmissions
 };

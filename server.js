@@ -21,9 +21,6 @@ app.use(cors({
     credentials: true
 }));
 
-// Vercel sits behind a proxy; trust it so req.ip is the visitor's IP.
-app.set('trust proxy', true);
-
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
