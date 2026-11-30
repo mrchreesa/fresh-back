@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
 const { FormError, enquiry, saveLead } = require('./lead-capture');
+const { spamProtection } = require('./spam-protection');
 require('dotenv').config();
 // Create express app
 const app = express();
@@ -19,6 +20,9 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Accept'],
     credentials: true
 }));
+
+// Vercel sits behind a proxy; trust it so req.ip is the visitor's IP.
+app.set('trust proxy', true);
 
 // Middleware
 app.use(express.json());
@@ -42,7 +46,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // Form submission route
-app.post('/submit-form', async (req, res) => {
+app.post('/submit-form', spamProtection(), async (req, res) => {
     let submission;
     try {
         submission = enquiry(req.body);

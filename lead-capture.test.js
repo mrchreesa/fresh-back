@@ -92,6 +92,7 @@ test('HTTP handler saves before email, reports storage failure and accepts saved
         assert.deepEqual(calls, ['storage-failure', 'duplicate'].includes(scenario) ? ['save'] : ['save', 'email']);
     }
     calls.length = 0;
-    assert.equal((await submit(form({ website: 'bot' }))).status, 400);
+    // Bots get a normal-looking success, but nothing is saved or emailed.
+    assert.equal((await submit(form({ website: 'bot' }))).status, 200);
     assert.deepEqual(calls, []);
 });
